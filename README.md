@@ -1,4 +1,4 @@
-# install-skill-app-skill
+# install-agent-skill-app-skill
 
 スキルのリポジトリを、プロジェクトの `.agents/skills/` に置き、`.claude/skills` からリンクを張って、Claude Code と Codex のどちらでも同じファイルのまま使えるようにするアプリケーションスキル。
 claude.ai のスキルとプラグインを Claude Code に読ませない設定も、足りなければ足す。
@@ -16,7 +16,7 @@ claude.ai のスキルとプラグインを Claude Code に読ませない設定
 プロジェクトのフォルダで、`.agents/skills/` にクローンする。
 
 ```bash
-git clone https://github.com/junyatakechi/install-skill-app-skill.git .agents/skills/install-skill-app-skill
+git clone https://github.com/junyatakechi/install-agent-skill-app-skill.git .agents/skills/install-agent-skill-app-skill
 ```
 
 ## セットアップ
@@ -29,5 +29,5 @@ git clone https://github.com/junyatakechi/install-skill-app-skill.git .agents/sk
 スキル名と、置きたいスキルのリポジトリURLを指定して呼ぶ。指名しないと、このスキルは読み込まれない。Codex では、`/` を `$` に替えて指名する。
 
 ```
-/install-skill-app-skill https://github.com/<user>/<skill-1>.git
+/install-agent-skill-app-skill https://github.com/<user>/<skill-1>.git
 ```
