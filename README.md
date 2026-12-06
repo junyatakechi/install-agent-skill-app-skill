@@ -19,8 +19,6 @@ claude.ai のスキルとプラグインを Claude Code に読ませない設定
 git clone https://github.com/junyatakechi/install-agent-skill-app-skill.git .claude/skills/install-agent-skill-app-skill
 ```
 
-Codex では、`.claude/skills/` を `.agents/skills/` に替えてクローンする。
-
 ## セットアップ
 
 1. 依存するスキルを、このスキルと同じ `skills/` フォルダに並べて置く。

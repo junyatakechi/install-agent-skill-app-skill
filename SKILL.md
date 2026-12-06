@@ -2,7 +2,7 @@
 name: install-agent-skill-app-skill
 description: "文脈: Claude Code と Codex のスキルの置き場。種類: アプリケーションスキル。使う場面: 名前で指名されたときだけ使い、会話の内容からは選ばない。"
 metadata:
-  skill-version: "0.2.2"
+  skill-version: "0.2.3"
   design-name: "人の判断を切り出すAgent Skillsの設計"
   design-version: "7.0.2"
   design-url: "https://zenn.dev/jayt/articles/agent-skills-judgment-extraction"
