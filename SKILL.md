@@ -2,10 +2,10 @@
 name: install-agent-skill-app-skill
 description: "文脈: Claude Code と Codex のスキルの置き場。種類: アプリケーションスキル。使う場面: 名前で指名されたときだけ使い、会話の内容からは選ばない。"
 metadata:
-  skill-version: "0.2.3"
+  skill-version: "0.2.4"
   design-name: "人の判断を切り出すAgent Skillsの設計"
-  design-version: "7.0.2"
-  design-url: "https://zenn.dev/jayt/articles/agent-skills-judgment-extraction"
+  design-version: "7.1.1"
+  design-url: "https://app.notion.com/p/3eaf2fd6925e8102b86fee3b6b3dd5a3"
   dependencies: "github:junyatakechi/agent-operation-jayt-core-logic-skill@^2.35.0"
 ---
 
@@ -118,3 +118,4 @@ uv run <skill-dir>/scripts/claude_ai_settings.py apply [--plugin <プラグイ�
 5. スキルを参照するときは、その作業に入る前に読み込み、作業に当たる判断ファイルに従う。道具は、このスキルが自分で呼ぶ。
 6. 依頼先はスキルとして実行させ、そのスクリプトを直接は呼ばない。報告が欲しい結果を満たすかを確かめる。
 7. 出力の前に、要求をすべて満たしたかを確かめる。打ち手の答えだけで足りなければ、目的と要求に沿って補う。中核判断の答えと食い違うことは書かない。
+8. 表のスキルの名前が `-app-skill`・`-logic-skill` で終わらなければ、外部スキルとして扱う。外部スキルは、プロジェクトのフォルダの `.agents/repos/` の下から、その名前のフォルダの SKILL.md を探し、そのフォルダをスキルのフォルダとして、スキルとして読み込んだときと同じように従う。
