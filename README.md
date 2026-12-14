@@ -9,6 +9,7 @@ claude.ai のスキルとプラグインを Claude Code に読ませない設定
 - `git`
 - `sh`（WindowsではGit Bash）
 - `uv`（Python 3.11 以上）
+- `SKILL.md` の frontmatter の `metadata.dependencies` に書いてある依存するスキル
 
 ## インストール
 
@@ -20,7 +21,8 @@ git clone https://github.com/junyatakechi/install-agent-skill-app-skill.git .cla
 
 ## セットアップ
 
-1. 非公開のリポジトリのスキルを置くなら、gitの認証を済ませる（例：`gh auth login`）。
+1. 依存するスキルを、このスキルと同じ `skills/` フォルダに並べて置く。
+2. 非公開のリポジトリのスキルを置くなら、gitの認証を済ませる（例：`gh auth login`）。
 
 ## 使い方
 
