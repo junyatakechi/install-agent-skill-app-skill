@@ -4,6 +4,7 @@
 # 使い方:
 #   sh scripts/place.sh [-C <プロジェクトのフォルダ>] clone <リポジトリURL>
 #   sh scripts/place.sh [-C <プロジェクトのフォルダ>] link <リポジトリ名> <スキル名> [<スキル名>...]
+#   sh scripts/place.sh [-C <プロジェクトのフォルダ>] deps [<スキル名>...]
 #   sh scripts/place.sh [-C <プロジェクトのフォルダ>] root-link
 #   -C を付けなければ、このスキルを置いたプロジェクト（スキルのフォルダの3つ上）を使う。
 #
@@ -14,6 +15,13 @@
 #            置く先（.agents/skills/<リポジトリ名> か .agents/repos/<リポジトリ名>）がすでにあれば、何もせずに「すでにある: <パス>」を出し、終了コード1。
 # link     : .agents/repos/<リポジトリ名> の中の、名前が <スキル名> のスキルのフォルダへ、.agents/skills/<スキル名> からリンクを張る。
 #            スキルごとに「link: <スキル名>: ok|すでにある|見つからない|失敗」を出す。1つでも ok でなければ終了コード1。
+# deps     : .agents/skills/ にあるスキルの SKILL.md の metadata.dependencies を依存先の先まで辿り、まだ無いスキルを置く。
+#            スキル名を付けなければ、.agents/skills/ にあるすべてのスキルから辿る。
+#            .agents/skills/<リポジトリ名>/SKILL.md か .agents/repos/<リポジトリ名> があれば、すでに置いてあるとみなす。
+#            無ければ https://github.com/<所有者>/<リポジトリ名>.git を clone と同じように置き、clone と同じ行を出す。
+#            名前が -app-skill・-logic-skill で終わらないもの（外部スキル）は、.agents/repos/ に残し、「置いた: .agents/repos/<リポジトリ名>」を出す。
+#            足りないものが無ければ「deps: 足りないスキルは無い」を出す。渡したスキルが無ければ「deps: <スキル名>: 見つからない」を出す。
+#            置けないものがあっても残りを続け、1つでもあれば終了コード1。依存の版の範囲は見ない。
 # root-link: .claude/skills から .agents/skills へのリンクを張る。
 #            「link: .claude/skills: ok|すでにある|リンクではないものがある|失敗」を出す。ok と、同じ先へのリンクがすでにあるとき以外は終了コード1。
 # リンクは、Windows（Git Bash）ではジャンクション、ほかの OS ではシンボリックリンクにする。
@@ -21,7 +29,7 @@
 set -u
 
 usage() {
-  echo "使い方: sh scripts/place.sh [-C <プロジェクトのフォルダ>] clone <URL> | link <リポジトリ名> <スキル名>... | root-link" >&2
+  echo "使い方: sh scripts/place.sh [-C <プロジェクトのフォルダ>] clone <URL> | link <リポジトリ名> <スキル名>... | deps [<スキル名>...] | root-link" >&2
   exit 2
 }
 
@@ -61,6 +69,27 @@ skill_dirs() {
   (cd "$1" && find . -path ./.git -prune -o -name SKILL.md -type f -print) | sed -e 's|^\./||' -e 's|/\{0,1\}SKILL\.md$||' | sort
 }
 
+# リポジトリを .agents/repos/ に clone する。$1: URL、$2: リポジトリ名
+fetch() {
+  mkdir -p "$project/.agents/skills" "$project/.agents/repos" || return 1
+  # 認証が要るときに、入力待ちで止まらないようにする
+  if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$1" "$project/.agents/repos/$2" < /dev/null; then
+    rmdir "$project/.agents/repos" 2> /dev/null
+    echo "clone: $2: 失敗"
+    return 1
+  fi
+}
+
+# SKILL.md の metadata.dependencies を、1行に1つの <所有者>/<リポジトリ名> で並べる
+dependencies() {
+  awk '
+    { sub(/\r$/, "") }
+    /^---$/ { if (++n == 2) exit; next }
+    /^ *[A-Za-z_-]+:( |$)/ { on = ($1 == "dependencies:") }
+    n == 1 && on
+  ' "$1" | tr -s ", \"'" '\n\n\n\n' | sed -n 's|^github:\([^/@]*/[^/@]*\)@.*|\1|p'
+}
+
 case "$cmd" in
   clone)
     [ $# -eq 1 ] || usage
@@ -75,14 +104,7 @@ case "$cmd" in
         exit 1
       fi
     done
-    mkdir -p "$project/.agents/skills" "$project/.agents/repos" || exit 1
-    # 認証が要るときに、入力待ちで止まらないようにする
-    GIT_TERMINAL_PROMPT=0
-    export GIT_TERMINAL_PROMPT
-    if ! git clone --quiet "$url" "$project/.agents/repos/$repo" < /dev/null; then
-      echo "clone: $repo: 失敗"
-      exit 1
-    fi
+    fetch "$url" "$repo" || exit 1
     if [ -f "$project/.agents/repos/$repo/SKILL.md" ]; then
       mv "$project/.agents/repos/$repo" "$project/.agents/skills/$repo" || exit 1
       rmdir "$project/.agents/repos" 2> /dev/null
@@ -131,6 +153,56 @@ case "$cmd" in
         status=1
       fi
     done
+    exit $status
+    ;;
+
+  deps)
+    if [ $# -eq 0 ]; then
+      for file in "$project"/.agents/skills/*/SKILL.md; do
+        name=$(basename "$(dirname "$file")")
+        [ -f "$file" ] && [ "$name" != "_archived" ] && set -- "$@" "$name"
+      done
+    fi
+    seen=" "
+    missing=0
+    status=0
+    # 引数の並びを、これから依存を読むスキルの列として使う
+    while [ $# -gt 0 ]; do
+      name=$1
+      shift
+      case "$seen" in *" $name "*) continue ;; esac
+      seen="$seen$name "
+      if [ ! -f "$project/.agents/skills/$name/SKILL.md" ]; then
+        echo "deps: $name: 見つからない"
+        status=1
+        continue
+      fi
+      for dep in $(dependencies "$project/.agents/skills/$name/SKILL.md"); do
+        repo=${dep#*/}
+        case "$seen" in *" $repo "*) continue ;; esac
+        if [ ! -f "$project/.agents/skills/$repo/SKILL.md" ] && [ ! -d "$project/.agents/repos/$repo" ]; then
+          missing=1
+          case "$repo" in
+            *-app-skill|*-logic-skill)
+              sh "$skill/scripts/place.sh" -C "$project" clone "https://github.com/$dep.git" || status=1
+              ;;
+            .*|_archived)
+              echo "使えないリポジトリ名です: $repo" >&2
+              status=1
+              ;;
+            *)
+              if fetch "https://github.com/$dep.git" "$repo"; then echo "置いた: .agents/repos/$repo"; else status=1; fi
+              ;;
+          esac
+        fi
+        if [ -f "$project/.agents/skills/$repo/SKILL.md" ]; then
+          set -- "$@" "$repo"
+        else
+          seen="$seen$repo "
+        fi
+      done
+    done
+    [ $missing -eq 0 ] && [ $status -eq 0 ] && echo "deps: 足りないスキルは無い"
     exit $status
     ;;
 

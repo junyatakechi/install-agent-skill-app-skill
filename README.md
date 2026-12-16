@@ -1,6 +1,6 @@
 # install-agent-skill-app-skill
 
-スキルのリポジトリを、プロジェクトの `.agents/skills/` に置き、`.claude/skills` からリンクを張って、Claude Code と Codex のどちらでも同じファイルのまま使えるようにするアプリケーションスキル。
+スキルのリポジトリを、依存するスキルも含めて、プロジェクトの `.agents/skills/` に置き、`.claude/skills` からリンクを張って、Claude Code と Codex のどちらでも同じファイルのまま使えるようにするアプリケーションスキル。
 claude.ai のスキルとプラグインを Claude Code に読ませない設定も、足りなければ足す。
 
 ## 必要なもの

@@ -2,7 +2,7 @@
 name: install-agent-skill-app-skill
 description: "文脈: Claude Code と Codex のスキルの置き場。種類: アプリケーションスキル。使う場面: 名前で指名されたときだけ使い、会話の内容からは選ばない。"
 metadata:
-  skill-version: "0.2.8"
+  skill-version: "0.2.9"
   design-name: "人の判断を切り出すAgent Skillsの設計"
   design-version: "9.0.0"
   design-url: "https://app.notion.com/p/3eaf2fd6925e8102b86fee3b6b3dd5a3"
@@ -37,7 +37,18 @@ sh <skill-dir>/scripts/place.sh [-C <プロジェクトのフォルダ>] link <�
 
    - 出力は1行に1スキルの「link: <スキル名>: ok|すでにある|見つからない|失敗」。1つでも ok でなければ、終了コード1を返す。
 
-### 1-2. Claude Code からも読めるようにする
+### 1-2. 依存するスキルをそろえる
+
+1. 置いたスキルと、「すでにある」と出たスキルの名前を並べて、次を実行する。依存するスキルが足りないとだけ言われ、スキルを示されなければ、名前を付けずに実行し、プロジェクトにあるすべてのスキルを調べる。
+
+```bash
+sh <skill-dir>/scripts/place.sh [-C <プロジェクトのフォルダ>] deps [<スキル名>...]
+```
+
+   - SKILL.md の `metadata.dependencies` を依存先の先まで辿り、同じプロジェクトのフォルダにまだ無いスキルを置く。出力は、足りなければ 1-1 の3と同じ行、足りていれば「deps: 足りないスキルは無い」。1つでも置けなければ、残りを続けたうえで、終了コード1を返す。
+2. 「候補」が出たら、1-1の4と5のとおりに置き、リンクで置いたスキルの名前で、もう一度1を実行する。
+
+### 1-3. Claude Code からも読めるようにする
 
 1. 次を実行する。
 
@@ -77,7 +88,7 @@ uv run <skill-dir>/scripts/claude_ai_settings.py apply [--plugin <プラグイ�
 
 ## 4. 結果を伝える
 
-1. チャットへ、置いたスキルと、置き方（直下に clone したか、`.agents/repos/` からリンクで置いたか）を返す。置けなかったスキルとその理由、`.claude/skills` のリンクの結果、claude.ai の設定で足した項目とぶつかった項目も返す。
+1. チャットへ、置いたスキルと、置き方（直下に clone したか、`.agents/repos/` からリンクで置いたか）を返す。依存するスキルとして置いたものは、分けて書く。置けなかったスキルとその理由、`.claude/skills` のリンクの結果、claude.ai の設定で足した項目とぶつかった項目も返す。
 
 # 中核判断の委任表
 
