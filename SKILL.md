@@ -2,11 +2,11 @@
 name: install-agent-skill-app-skill
 description: "文脈: Claude Code と Codex のスキルの置き場。種類: アプリケーションスキル。使う場面: 名前で指名されたときだけ使い、会話の内容からは選ばない。"
 metadata:
-  skill-version: "0.2.9"
+  skill-version: "0.2.10"
   design-name: "人の判断を切り出すAgent Skillsの設計"
   design-version: "9.0.0"
   design-url: "https://app.notion.com/p/3eaf2fd6925e8102b86fee3b6b3dd5a3"
-  dependencies: "github:junyatakechi/agent-operation-jayt-core-logic-skill@^2.35.0"
+  dependencies: "なし"
 ---
 
 # 目的
@@ -70,17 +70,16 @@ sh <skill-dir>/scripts/place.sh [-C <プロジェクトのフォルダ>] root-li
 ### 3-1. 足りない設定を確かめてから足す
 
 1. この会話のスキルの一覧に `<プラグイン名>:<スキル名>` の形で出ているものから、プラグインの名前を集める。
-2. Pythonスクリプトの起動のしかたは、`J2`に聞く。
-3. 集めた名前を `--plugin` に付けて、次を実行する。手元のファイルは書き換えない。
+2. 集めた名前を `--plugin` に付けて、次を実行する。手元のファイルは書き換えない。
 
 ```bash
 uv run <skill-dir>/scripts/claude_ai_settings.py check [--plugin <プラグイン名>]...
 ```
 
    - 出力は、`~/.claude/settings.json` の「足す項目」と「ぶつかる項目」を持つ JSON。
-4. 出力と、集めたプラグインの名前を材料にして`J4`に聞き、足す項目を決める。足す項目が無く、ぶつかる項目も無ければ、ここで終える。
-5. 足す項目とぶつかる項目を指示者に見せて確かめる。確かめ方は、`J5`に聞く。
-6. 指示者が足すと決めたら、次を実行する。ぶつかる項目は書き換えない。
+3. 出力と、集めたプラグインの名前を材料にして`J4`に聞き、足す項目を決める。足す項目が無く、ぶつかる項目も無ければ、ここで終える。
+4. 足す項目とぶつかる項目を指示者に見せて確かめる。確かめ方は、`J5`に聞く。
+5. 指示者が足すと決めたら、次を実行する。ぶつかる項目は書き換えない。
 
 ```bash
 uv run <skill-dir>/scripts/claude_ai_settings.py apply [--plugin <プラグイン名>]...
@@ -92,20 +91,16 @@ uv run <skill-dir>/scripts/claude_ai_settings.py apply [--plugin <プラグイ�
 
 # 中核判断の委任表
 
-### `agent-operation-jayt-core-logic-skill`
-
-| ID | 聞きたい事 | 判断先 | 欲しい答えの形 |
-|---|---|---|---|
-| J1 | スクリプトを、どのシェルで動かすか | `shell.md` | 使うシェル |
-| J2 | Pythonスクリプトを、どう起動するか | `python-launch.md` | 起動のしかた |
-| J3 | スキルを、どこにどう置き、両方からどう読ませるか | `skill-placement.md` | 置き場と置き方と、当てはめた答え方 |
-| J4 | claude.ai のスキルとプラグインを止める設定を、どこに何を書くか | `claude-ai-skills.md` | 足す項目と、当てはめた答え方 |
-| J5 | 指示者の確認を、どう取るか | `confirmation.md` | 確認の取り方 |
+なし
 
 # まだ切り出していない判断の表
 
 | ID | 聞きたい事 | 判断先 | 欲しい答えの形 |
 |---|---|---|---|
+| J1 | スクリプトを、どのシェルで動かすか | [shell.md](references/shell.md) | 使うシェル |
+| J3 | スキルをプロジェクトに置くとき、どこに置き、Claude Code と Codex の両方からどう読ませるか | [skill-placement.md](references/skill-placement.md) | 置き場と置き方と、当てはめた答え方 |
+| J4 | Claude Code に、claude.ai のスキルとプラグインを読ませないとき、どの設定をどこに書くか | [claude-ai-skills.md](references/claude-ai-skills.md) | 足す項目と、当てはめた答え方 |
+| J5 | 指示者の確認を、どう取るか | [confirmation.md](references/confirmation.md) | 確認の取り方 |
 | J6 | スキルを置く先に、同じ名前のフォルダ・ファイル・リンクがすでにあるとき、どうするか | [existing-target.md](references/existing-target.md) | 止めるかと、指示者に伝えること |
 
 # 一般的な業務知識の参照表
