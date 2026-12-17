@@ -8,9 +8,9 @@
 #   sh scripts/place.sh [-C <プロジェクトのフォルダ>] root-link
 #   -C を付けなければ、このスキルを置いたプロジェクト（スキルのフォルダの3つ上）を使う。
 #
-# clone    : リポジトリを .agents/repos/<リポジトリ名> に clone する。
-#            SKILL.md が直下にあれば .agents/skills/<リポジトリ名> へ移し、「置いた: .agents/skills/<リポジトリ名>」を出す。
-#            SKILL.md が下のフォルダにあれば .agents/repos/ に残し、スキルごとに「候補: <スキル名><TAB><リポジトリの中のパス>」を出す。
+# clone    : SKILL.md がリポジトリの直下にあるかを先に調べ、置き場へ直接 clone する。
+#            直下にあれば .agents/skills/<リポジトリ名> に clone し、「置いた: .agents/skills/<リポジトリ名>」を出す。
+#            直下に無ければ .agents/repos/<リポジトリ名> に clone し、スキルごとに「候補: <スキル名><TAB><リポジトリの中のパス>」を出す。
 #            SKILL.md が1つも無ければ「SKILL.md が無い: .agents/repos/<リポジトリ名>」を出し、終了コード1。
 #            置く先（.agents/skills/<リポジトリ名> か .agents/repos/<リポジトリ名>）がすでにあれば、何もせずに「すでにある: <パス>」を出し、終了コード1。
 # link     : .agents/repos/<リポジトリ名> の中の、名前が <スキル名> のスキルのフォルダへ、.agents/skills/<スキル名> からリンクを張る。
@@ -19,7 +19,7 @@
 #            スキル名を付けなければ、.agents/skills/ にあるすべてのスキルから辿る。
 #            .agents/skills/<リポジトリ名>/SKILL.md か .agents/repos/<リポジトリ名> があれば、すでに置いてあるとみなす。
 #            無ければ https://github.com/<所有者>/<リポジトリ名>.git を clone と同じように置き、clone と同じ行を出す。
-#            名前が -app-skill・-logic-skill で終わらないもの（外部スキル）は、.agents/repos/ に残し、「置いた: .agents/repos/<リポジトリ名>」を出す。
+#            名前が -app-skill・-logic-skill で終わらないもの（外部スキル）は、.agents/repos/ に clone し、「置いた: .agents/repos/<リポジトリ名>」を出す。
 #            足りないものが無ければ「deps: 足りないスキルは無い」を出す。渡したスキルが無ければ「deps: <スキル名>: 見つからない」を出す。
 #            置けないものがあっても残りを続け、1つでもあれば終了コード1。依存の版の範囲は見ない。
 # root-link: .claude/skills から .agents/skills へのリンクを張る。
@@ -114,15 +114,31 @@ skill_dirs() {
   (cd "$1" && find . -path ./.git -prune -o -name SKILL.md -type f -print) | sed -e 's|^\./||' -e 's|/\{0,1\}SKILL\.md$||' | sort
 }
 
-# リポジトリを .agents/repos/ に clone する。$1: URL、$2: リポジトリ名
+# リポジトリを置き場へ直接 clone する。$1: URL、$2: 置き場（skills か repos）、$3: リポジトリ名
+# clone してから別のフォルダへ移さない。Windows では、.git をほかのプログラムが開いていると、移動が Permission denied で失敗する
 fetch() {
-  mkdir -p "$project/.agents/skills" "$project/.agents/repos" || return 1
+  mkdir -p "$project/.agents/skills" "$project/.agents/$2" || return 1
   # 認証が要るときに、入力待ちで止まらないようにする
-  if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$1" "$project/.agents/repos/$2" < /dev/null; then
+  if ! GIT_TERMINAL_PROMPT=0 git clone --quiet "$1" "$project/.agents/$2/$3" < /dev/null; then
     rmdir "$project/.agents/repos" 2> /dev/null
-    echo "clone: $2: 失敗"
+    echo "clone: $3: 失敗"
     return 1
   fi
+}
+
+# SKILL.md がリポジトリの直下にあれば skills、無ければ repos を出す。$1: URL
+# 一時フォルダに最新のcommitのファイル名だけを取って調べる。読めないリポジトリなら失敗を返す
+place_for() {
+  tmp=$(mktemp -d) || return 1
+  if GIT_TERMINAL_PROMPT=0 git clone --quiet --bare --depth 1 --filter=blob:none "$1" "$tmp/repo.git" < /dev/null &&
+    files=$(git -C "$tmp/repo.git" ls-tree --name-only HEAD); then
+    if printf '%s\n' "$files" | grep -qx 'SKILL\.md'; then echo skills; else echo repos; fi
+    found=0
+  else
+    found=1
+  fi
+  rm -rf "$tmp"
+  return $found
 }
 
 # SKILL.md の metadata.dependencies を、1行に1つの <所有者>/<リポジトリ名> で並べる
@@ -149,10 +165,12 @@ case "$cmd" in
         exit 1
       fi
     done
-    fetch "$url" "$repo" || exit 1
-    if [ -f "$project/.agents/repos/$repo/SKILL.md" ]; then
-      mv "$project/.agents/repos/$repo" "$project/.agents/skills/$repo" || exit 1
-      rmdir "$project/.agents/repos" 2> /dev/null
+    if ! place=$(place_for "$url"); then
+      echo "clone: $repo: 失敗"
+      exit 1
+    fi
+    fetch "$url" "$place" "$repo" || exit 1
+    if [ "$place" = skills ]; then
       echo "置いた: .agents/skills/$repo"
       exit 0
     fi
@@ -250,7 +268,7 @@ case "$cmd" in
               status=1
               ;;
             *)
-              if fetch "https://github.com/$dep.git" "$repo"; then echo "置いた: .agents/repos/$repo"; else status=1; fi
+              if fetch "https://github.com/$dep.git" repos "$repo"; then echo "置いた: .agents/repos/$repo"; else status=1; fi
               ;;
           esac
         fi
