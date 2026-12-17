@@ -14,7 +14,7 @@
 #            SKILL.md が1つも無ければ「SKILL.md が無い: .agents/repos/<リポジトリ名>」を出し、終了コード1。
 #            置く先（.agents/skills/<リポジトリ名> か .agents/repos/<リポジトリ名>）がすでにあれば、何もせずに「すでにある: <パス>」を出し、終了コード1。
 # link     : .agents/repos/<リポジトリ名> の中の、名前が <スキル名> のスキルのフォルダへ、.agents/skills/<スキル名> からリンクを張る。
-#            スキルごとに「link: <スキル名>: ok|すでにある|見つからない|失敗」を出す。1つでも ok でなければ終了コード1。
+#            スキルごとに「link: <スキル名>: ok|張り直した|すでにある|開けない|見つからない|管理者権限が無い|失敗」を出す。1つでも ok か張り直したでなければ終了コード1。
 # deps     : .agents/skills/ にあるスキルの SKILL.md の metadata.dependencies を依存先の先まで辿り、まだ無いスキルを置く。
 #            スキル名を付けなければ、.agents/skills/ にあるすべてのスキルから辿る。
 #            .agents/skills/<リポジトリ名>/SKILL.md か .agents/repos/<リポジトリ名> があれば、すでに置いてあるとみなす。
@@ -23,9 +23,11 @@
 #            足りないものが無ければ「deps: 足りないスキルは無い」を出す。渡したスキルが無ければ「deps: <スキル名>: 見つからない」を出す。
 #            置けないものがあっても残りを続け、1つでもあれば終了コード1。依存の版の範囲は見ない。
 # root-link: .claude/skills から .agents/skills へのリンクを張る。
-#            「link: .claude/skills: ok|すでにある|リンクではないものがある|失敗」を出す。ok と、同じ先へのリンクがすでにあるとき以外は終了コード1。
+#            「link: .claude/skills: ok|張り直した|すでにある|開けない|リンクではないものがある|管理者権限が無い|失敗」を出す。ok・張り直した・すでにある以外は終了コード1。
 # リンクは、Windows（Git Bash）ではジャンクション、ほかの OS ではシンボリックリンクにする。
+# Windows では、管理者権限の無いシェルからはリンクを張らず、「管理者権限が無い」を出す。張ると、そのPCへSSHでつないだセッションから開けないリンクになる。
 # どのコマンドも、すでにあるファイル・フォルダ・リンクを消さず、上書きしない。
+# ただし、リンク先が同じなのに Windows のプログラムから開けないリンクだけは、新しいリンクが開けることを確かめてから入れ替える。
 set -u
 
 usage() {
@@ -53,7 +55,7 @@ shift
 make_link() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-      # Windows はジャンクションにする。管理者権限も開発者モードも要らない。
+      # Windows はジャンクションにする。張る前に、can_link で権限を確かめておく
       # Git Bash が /c や /J をパスに書き換えないよう、MSYS_NO_PATHCONV を立てる
       MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$1")" "$(cygpath -w "$2")" > /dev/null
       ;;
@@ -61,7 +63,50 @@ make_link() {
       ln -s "$3" "$1"
       ;;
   esac
-  [ -d "$1" ]
+  opens "$1"
+}
+
+# リンクの先を開けるか。$1: リンクのパス
+# Git Bash の [ -d ] と cd は、リンクを自分で辿るので、Windows が開かせないリンクも開けると答える。Windows のコマンドで確かめる
+opens() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd /c cd /d "$(cygpath -w "$1")" > /dev/null 2>&1 ;;
+    *) [ -d "$1" ] ;;
+  esac
+}
+
+# $1 が $2 へのリンクか
+links_to() {
+  [ -L "$1" ] && [ "$(cd "$1" 2> /dev/null && pwd -P)" = "$(cd "$2" && pwd -P)" ]
+}
+
+# リンク先が同じなのに開けないリンクを張り直す。引数は make_link と同じ。新しいリンクも開けなければ、元のまま残して失敗を返す
+relink() {
+  tmp="$1.new"
+  if [ -e "$tmp" ] || [ -L "$tmp" ]; then return 1; fi
+  if ! make_link "$tmp" "$2" "$3"; then
+    [ -L "$tmp" ] && remove_link "$tmp"
+    return 1
+  fi
+  remove_link "$1" && mv "$tmp" "$1" && opens "$1"
+}
+
+# リンクだけを消す。rmdir は中身のあるフォルダを消さないので、リンク先は残る
+remove_link() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MSYS_NO_PATHCONV=1 cmd /c rmdir "$(cygpath -w "$1")" ;;
+    *) rm "$1" ;;
+  esac
+}
+
+# リンクを張ってよい権限か。Windows では、管理者権限で動いているときだけ張る。S-1-16-12288 と S-1-16-16384 は、管理者権限で動いている印
+can_link() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) return 0 ;;
+  esac
+  # Git Bash にも whoami があるので、Windows のものをフルパスで呼ぶ
+  MSYS_NO_PATHCONV=1 "$(cygpath -S)/whoami.exe" /groups | grep -qE 'S-1-16-(12288|16384)'
 }
 
 # リポジトリの中で SKILL.md を持つフォルダを、リポジトリからの相対パスで並べる。.git の中は見ない
@@ -135,18 +180,32 @@ case "$cmd" in
     status=0
     for name in "$@"; do
       dst="$project/.agents/skills/$name"
+      rel=$(printf '%s\n' "$dirs" | while IFS= read -r d; do [ "$(basename "$d")" = "$name" ] && echo "$d"; done | head -n 1)
       if [ -e "$dst" ] || [ -L "$dst" ]; then
-        echo "link: $name: すでにある"
+        if [ -n "$rel" ] && links_to "$dst" "$base/$rel" && ! opens "$dst"; then
+          if ! can_link; then
+            echo "link: $name: 管理者権限が無い"
+          elif relink "$dst" "$base/$rel" "../repos/$repo/$rel"; then
+            echo "link: $name: 張り直した"
+            continue
+          else
+            echo "link: $name: 開けない"
+          fi
+        else
+          echo "link: $name: すでにある"
+        fi
         status=1
         continue
       fi
-      rel=$(printf '%s\n' "$dirs" | while IFS= read -r d; do [ "$(basename "$d")" = "$name" ] && echo "$d"; done | head -n 1)
       if [ -z "$rel" ]; then
         echo "link: $name: 見つからない"
         status=1
         continue
       fi
-      if make_link "$dst" "$base/$rel" "../repos/$repo/$rel"; then
+      if ! can_link; then
+        echo "link: $name: 管理者権限が無い"
+        status=1
+      elif make_link "$dst" "$base/$rel" "../repos/$repo/$rel"; then
         echo "link: $name: ok"
       else
         echo "link: $name: 失敗"
@@ -211,11 +270,27 @@ case "$cmd" in
     mkdir -p "$project/.agents/skills" "$project/.claude" || exit 1
     dst="$project/.claude/skills"
     if [ -e "$dst" ] || [ -L "$dst" ]; then
-      if [ -L "$dst" ] && [ "$(cd "$dst" 2> /dev/null && pwd -P)" = "$(cd "$project/.agents/skills" && pwd -P)" ]; then
-        echo "link: .claude/skills: すでにある"
-        exit 0
+      if links_to "$dst" "$project/.agents/skills"; then
+        if opens "$dst"; then
+          echo "link: .claude/skills: すでにある"
+          exit 0
+        fi
+        if ! can_link; then
+          echo "link: .claude/skills: 管理者権限が無い"
+          exit 1
+        fi
+        if relink "$dst" "$project/.agents/skills" "../.agents/skills"; then
+          echo "link: .claude/skills: 張り直した"
+          exit 0
+        fi
+        echo "link: .claude/skills: 開けない"
+        exit 1
       fi
       echo "link: .claude/skills: リンクではないものがある"
+      exit 1
+    fi
+    if ! can_link; then
+      echo "link: .claude/skills: 管理者権限が無い"
       exit 1
     fi
     if make_link "$dst" "$project/.agents/skills" "../.agents/skills"; then
