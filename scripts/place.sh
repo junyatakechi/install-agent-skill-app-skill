@@ -25,7 +25,8 @@
 # root-link: .claude/skills から .agents/skills へのリンクを張る。
 #            「link: .claude/skills: ok|張り直した|すでにある|開けない|リンクではないものがある|管理者権限が無い|失敗」を出す。ok・張り直した・すでにある以外は終了コード1。
 # リンクは、Windows（Git Bash）ではジャンクション、ほかの OS ではシンボリックリンクにする。
-# Windows では、管理者権限の無いシェルからはリンクを張らず、「管理者権限が無い」を出す。張ると、そのPCへSSHでつないだセッションから開けないリンクになる。
+# Windows では、リンクを必ず管理者権限で張る。権限の無いシェルでは、リンクを張る所だけを管理者権限に上げる。上げられなければ、張らずに「管理者権限が無い」を出す。
+# 権限の無いまま張ると、そのPCへSSHでつないだセッションから開けないリンクになる。
 # どのコマンドも、すでにあるファイル・フォルダ・リンクを消さず、上書きしない。
 # ただし、リンク先が同じなのに Windows のプログラムから開けないリンクだけは、新しいリンクが開けることを確かめてから入れ替える。
 set -u
@@ -52,12 +53,12 @@ cmd=$1
 shift
 
 # リンクを張る。$1: リンクを置くパス、$2: リンク先の絶対パス、$3: ほかの OS で使う相対のリンク先
+# 管理者権限に上げられなければ、張らずに3を返す。ほかの失敗は3以外を返す
 make_link() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
-      # Windows はジャンクションにする。張る前に、can_link で権限を確かめておく
-      # Git Bash が /c や /J をパスに書き換えないよう、MSYS_NO_PATHCONV を立てる
-      MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$1")" "$(cygpath -w "$2")" > /dev/null
+      # Windows はジャンクションにする
+      junction "$1" "$2" || return
       ;;
     *)
       ln -s "$3" "$1"
@@ -80,14 +81,15 @@ links_to() {
   [ -L "$1" ] && [ "$(cd "$1" 2> /dev/null && pwd -P)" = "$(cd "$2" && pwd -P)" ]
 }
 
-# リンク先が同じなのに開けないリンクを張り直す。引数は make_link と同じ。新しいリンクも開けなければ、元のまま残して失敗を返す
+# リンク先が同じなのに開けないリンクを張り直す。引数と返す値は make_link と同じ。新しいリンクも開けなければ、元のまま残して失敗を返す
 relink() {
   tmp="$1.new"
   if [ -e "$tmp" ] || [ -L "$tmp" ]; then return 1; fi
-  if ! make_link "$tmp" "$2" "$3"; then
+  make_link "$tmp" "$2" "$3" || {
+    code=$?
     [ -L "$tmp" ] && remove_link "$tmp"
-    return 1
-  fi
+    return $code
+  }
   remove_link "$1" && mv "$tmp" "$1" && opens "$1"
 }
 
@@ -99,14 +101,26 @@ remove_link() {
   esac
 }
 
-# リンクを張ってよい権限か。Windows では、管理者権限で動いているときだけ張る。S-1-16-12288 と S-1-16-16384 は、管理者権限で動いている印
-can_link() {
-  case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) ;;
-    *) return 0 ;;
-  esac
-  # Git Bash にも whoami があるので、Windows のものをフルパスで呼ぶ
-  MSYS_NO_PATHCONV=1 "$(cygpath -S)/whoami.exe" /groups | grep -qE 'S-1-16-(12288|16384)'
+# 管理者権限で mklink を動かし、ジャンクションを1つ張る。$1: リンクを置くパス、$2: リンク先の絶対パス
+# 管理者権限で動いていなければ、mklink だけを管理者権限に上げる。上げられなければ3を返す。PCの設定によっては、上げるときに Windows の確認画面が出る
+# 管理者権限かは、whoami /groups の整合性レベルでは見分けられない。管理者権限を外しても、高いまま残ることがある
+# 上げるのに成功しても権限が付いていないことがあるので、張る直前に、管理者権限でしか動かない fltmc で確かめる
+junction() {
+  PLACE_LINK=$(cygpath -w "$1") PLACE_TARGET=$(cygpath -w "$2") \
+    "$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -Command '
+      $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+      if ($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { $how = @{ NoNewWindow = $true } }
+      else { $how = @{ Verb = "RunAs"; WindowStyle = "Hidden" } }
+      $line = "/c ($env:SystemRoot\System32\fltmc.exe >nul 2>&1 || exit 3) & mklink /J `"$env:PLACE_LINK`" `"$env:PLACE_TARGET`""
+      try { $p = Start-Process -FilePath $env:ComSpec -ArgumentList $line -Wait -PassThru -ErrorAction Stop @how }
+      catch { exit 3 }
+      exit $p.ExitCode
+    ' > /dev/null 2>&1 < /dev/null
+}
+
+# make_link・relink が返した値を、出力の言葉にする。$1: 返した値、$2: 管理者権限のほかの失敗のときの言葉
+failure() {
+  if [ "$1" -eq 3 ]; then echo "管理者権限が無い"; else echo "$2"; fi
 }
 
 # リポジトリの中で SKILL.md を持つフォルダを、リポジトリからの相対パスで並べる。.git の中は見ない
@@ -201,13 +215,11 @@ case "$cmd" in
       rel=$(printf '%s\n' "$dirs" | while IFS= read -r d; do [ "$(basename "$d")" = "$name" ] && echo "$d"; done | head -n 1)
       if [ -e "$dst" ] || [ -L "$dst" ]; then
         if [ -n "$rel" ] && links_to "$dst" "$base/$rel" && ! opens "$dst"; then
-          if ! can_link; then
-            echo "link: $name: 管理者権限が無い"
-          elif relink "$dst" "$base/$rel" "../repos/$repo/$rel"; then
+          if relink "$dst" "$base/$rel" "../repos/$repo/$rel"; then
             echo "link: $name: 張り直した"
             continue
           else
-            echo "link: $name: 開けない"
+            echo "link: $name: $(failure $? 開けない)"
           fi
         else
           echo "link: $name: すでにある"
@@ -220,13 +232,10 @@ case "$cmd" in
         status=1
         continue
       fi
-      if ! can_link; then
-        echo "link: $name: 管理者権限が無い"
-        status=1
-      elif make_link "$dst" "$base/$rel" "../repos/$repo/$rel"; then
+      if make_link "$dst" "$base/$rel" "../repos/$repo/$rel"; then
         echo "link: $name: ok"
       else
-        echo "link: $name: 失敗"
+        echo "link: $name: $(failure $? 失敗)"
         status=1
       fi
     done
@@ -293,28 +302,21 @@ case "$cmd" in
           echo "link: .claude/skills: すでにある"
           exit 0
         fi
-        if ! can_link; then
-          echo "link: .claude/skills: 管理者権限が無い"
-          exit 1
-        fi
         if relink "$dst" "$project/.agents/skills" "../.agents/skills"; then
           echo "link: .claude/skills: 張り直した"
           exit 0
+        else
+          echo "link: .claude/skills: $(failure $? 開けない)"
+          exit 1
         fi
-        echo "link: .claude/skills: 開けない"
-        exit 1
       fi
       echo "link: .claude/skills: リンクではないものがある"
-      exit 1
-    fi
-    if ! can_link; then
-      echo "link: .claude/skills: 管理者権限が無い"
       exit 1
     fi
     if make_link "$dst" "$project/.agents/skills" "../.agents/skills"; then
       echo "link: .claude/skills: ok"
     else
-      echo "link: .claude/skills: 失敗"
+      echo "link: .claude/skills: $(failure $? 失敗)"
       exit 1
     fi
     ;;

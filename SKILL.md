@@ -2,7 +2,7 @@
 name: install-agent-skill-app-skill
 description: "文脈: Claude Code と Codex のスキルの置き場。種類: アプリケーションスキル。使う場面: 名前で指名されたときだけ使い、会話の内容からは選ばない。"
 metadata:
-  skill-version: "0.2.12"
+  skill-version: "0.2.13"
   design-name: "人の判断を切り出すAgent Skillsの設計"
   design-version: "9.0.0"
   design-url: "https://app.notion.com/p/3eaf2fd6925e8102b86fee3b6b3dd5a3"
@@ -56,7 +56,7 @@ sh <skill-dir>/scripts/place.sh [-C <プロジェクトのフォルダ>] deps [<
 sh <skill-dir>/scripts/place.sh [-C <プロジェクトのフォルダ>] root-link
 ```
 
-   - 出力は「link: .claude/skills: ok|張り直した|すでにある|開けない|リンクではないものがある|管理者権限が無い|失敗」。1-1の5と、ここで「管理者権限が無い」が出たら、リンクは張られていない。`J3`に聞き、どこから同じコマンドを流せばよいかを、4の結果に書く。
+   - 出力は「link: .claude/skills: ok|張り直した|すでにある|開けない|リンクではないものがある|管理者権限が無い|失敗」。管理者権限の無い Windows のシェルでは、PCの設定によって、リンクを張るときに Windows の確認画面が出る。1-1の5と、ここで「管理者権限が無い」が出たら、リンクは張られていない。`J3`に聞き、どこから同じコマンドを流せばよいかを、4の結果に書く。
 2. 置いたスキルと `.claude/skills` の形を材料にして`J3`に聞き、答えのとおりに置けたかを確かめる。
 
 ## 2. すでにあるスキルとリンクを失いたくない
